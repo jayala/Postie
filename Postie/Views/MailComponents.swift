@@ -45,7 +45,7 @@ struct MailThreadRow: View {
 
     var body: some View {
         if let message = thread.latestMessage {
-            HStack(alignment: .top, spacing: checkbox == nil ? 7 : 5) {
+            HStack(alignment: .top, spacing: checkbox == nil ? 7 : Self.checkboxColumnSpacing) {
                 VStack(spacing: 6) {
                     Circle()
                         .fill(thread.isUnread ? (prominence == .increased ? Color.white : Color.accentColor) : .clear)
@@ -56,7 +56,7 @@ struct MailThreadRow: View {
                         checkboxView(checkbox)
                     }
                 }
-                .frame(width: checkbox == nil ? 5 : 16)
+                .frame(width: checkbox == nil ? 5 : Self.checkboxColumnWidth)
                 VStack(alignment: .leading, spacing: 2) {
                     headerLayout {
                         Text(thread.mailbox == .sent || thread.mailbox == .outbox ? message.recipient : message.senderName)
@@ -119,6 +119,11 @@ struct MailThreadRow: View {
             .opacity(isPending ? 0.65 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isPending)
             .contentShape(.rect)
+            .overlay(alignment: .leading) {
+                if let checkbox {
+                    checkboxHitArea(checkbox)
+                }
+            }
             .onHover { isHovered = $0 }
             .accessibilityElement(children: .combine)
             .accessibilityLabel(accessibilityDescription(of: message))
@@ -132,22 +137,38 @@ struct MailThreadRow: View {
         }
     }
 
+    private static let checkboxColumnWidth: CGFloat = 16
+    private static let checkboxColumnSpacing: CGFloat = 5
+    /// The leading inset ConversationListView gives each row.
+    private static let rowLeadingInset: CGFloat = 8
+
+    private func isCheckboxVisible(_ checkbox: RowCheckbox) -> Bool {
+        checkbox.isMarked || checkbox.isAlwaysVisible || isHovered
+    }
+
     /// Takes no room of its own: it sits under the unread dot, and appears when the pointer is over the row.
+    /// Only drawn here: checkboxHitArea takes its clicks.
     private func checkboxView(_ checkbox: RowCheckbox) -> some View {
-        let isVisible = checkbox.isMarked || checkbox.isAlwaysVisible || isHovered
-        return Toggle(isOn: Binding(
-            get: { checkbox.isMarked },
-            // The click's own modifiers, rather than the keys held by the time SwiftUI calls this.
-            set: { _ in checkbox.toggle((NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags).contains(.shift)) }
-        )) {
+        Toggle(isOn: .constant(checkbox.isMarked)) {
             Text(checkbox.isMarked ? "Uncheck" : "Check")
         }
         .toggleStyle(.checkbox)
         .labelsHidden()
         .controlSize(.small)
-        .opacity(isVisible ? 1 : 0)
-        .allowsHitTesting(isVisible)
-        .help(String(localized: "Check to act on several conversations. Shift-click to check a range."))
+        .opacity(isCheckboxVisible(checkbox) ? 1 : 0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// The whole strip left of the text, from the row's edge and from its top to its bottom,
+    /// so that checking several conversations doesn't take aiming at the small checkbox, as in Gmail.
+    private func checkboxHitArea(_ checkbox: RowCheckbox) -> some View {
+        RowClickArea(toolTip: String(localized: "Check to act on several conversations. Shift-click to check a range.")) { event in
+            checkbox.toggle(event.modifierFlags.contains(.shift))
+        }
+        .frame(width: Self.rowLeadingInset + Self.checkboxColumnWidth + Self.checkboxColumnSpacing)
+        .padding(.leading, -Self.rowLeadingInset)
+        .allowsHitTesting(isCheckboxVisible(checkbox))
         .accessibilityHidden(true)
     }
 
@@ -270,6 +291,35 @@ private struct LabelRow: View {
             row.tag(MailboxSelection.folder(.label(label.id)))
         } else {
             row
+        }
+    }
+}
+
+/// Takes the clicks in its bounds from the list. The table gives a SwiftUI tap gesture's or button's click to
+/// row selection instead, so only an AppKit view gets it first.
+private struct RowClickArea: NSViewRepresentable {
+    let toolTip: String
+    let action: (NSEvent) -> Void
+
+    func makeNSView(context: Context) -> ClickView { ClickView() }
+
+    func updateNSView(_ view: ClickView, context: Context) {
+        view.toolTip = toolTip
+        view.action = action
+    }
+
+    final class ClickView: NSView {
+        var action: ((NSEvent) -> Void)?
+
+        // Like the table, a click in an inactive window acts at once.
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        // Not passed on, so the table doesn't select the row.
+        override func mouseDown(with event: NSEvent) {}
+
+        // Acts on release, like a checkbox: dragging off first cancels.
+        override func mouseUp(with event: NSEvent) {
+            if bounds.contains(convert(event.locationInWindow, from: nil)) { action?(event) }
         }
     }
 }

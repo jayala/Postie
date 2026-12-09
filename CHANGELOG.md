@@ -22,7 +22,9 @@ All notable changes to Postie are documented here. The format is based on
   or a search, Archive archives the selected ones that are in the Inbox. Reply and
   Reply All are disabled while several are selected.
 - A checkbox under the unread dot when the pointer is over a conversation, as in
-  Gmail. Checking conversations doesn't open them. Shift-click a checkbox to check
+  Gmail. Clicking anywhere in the strip left of the text, from the top of the row
+  to the bottom, checks it too, so the small box needn't be hit exactly. Checking
+  conversations doesn't open them. Shift-click a checkbox to check
   or uncheck every conversation from the last one you clicked. While any are
   checked or several are selected, a bar under the list shows how many, with
   Select All and buttons to archive, trash, mark read or unread, forward, or
