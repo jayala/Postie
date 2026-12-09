@@ -41,6 +41,14 @@ final class MailService {
         notifier.listen()
         notifier.open = { [weak self] accountID, threadID in self?.show(accountID: accountID, threadID: threadID) }
         hub.onNewMail = { [weak self] accountID, mail in self?.notifier.announce(mail, accountID: accountID) }
+        hub.onSynced = { [weak self] accountID in
+            guard let self else { return }
+            Task {
+                await self.notifier.withdrawSettled(accountID: accountID) { ids in
+                    await self.hub.newMessageIDs(among: ids, accountID: accountID)
+                }
+            }
+        }
         Task {
             // Accounts first, so a returning person never sees the welcome screen flash by.
             hub.accounts.restore()

@@ -79,7 +79,9 @@ subscriptions, AI features, or workspace bloat.
 - Incremental Gmail synchronization while the app is running. Postie asks Gmail
   whether anything has changed every 30 seconds and syncs when it has
 - Notifications for new mail in the Inbox. Click one to open the conversation.
-  More than three messages at once share one notification
+  More than three messages at once share one notification. Once the mail has been
+  read, archived, deleted or marked as spam, here or in any other Gmail app, its
+  notification leaves Notification Center at the next sync
 - Postie keeps running after you close its window, like Mail, so notifications and
   the Dock badge keep working. It can open at login, in Settings > General
 - Mailbox loading, search, and pagination status, with progress indicators for

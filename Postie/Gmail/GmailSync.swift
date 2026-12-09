@@ -77,13 +77,18 @@ nonisolated struct NewMail: Equatable, Sendable {
     let snippet: String
     let date: Date
 
+    /// Whether a message with these labels is still new mail: unread in the Inbox, and not the account's own.
+    /// Once it is read, archived, deleted or marked as spam, it no longer is.
+    static func isNew(labels: Set<String>) -> Bool {
+        labels.isSuperset(of: ["INBOX", "UNREAD"]) && labels.isDisjoint(with: ["SENT", "DRAFT", "SPAM", "TRASH"])
+    }
+
     /// The messages among `added` that are new mail, oldest first. Whatever was read, archived or
     /// sent by the time the sync looked doesn't count.
     static func arrivals(_ added: Set<String>, in conversations: [GmailConversation]) -> [NewMail] {
         conversations.flatMap { conversation in
             conversation.messages.filter { message in
-                added.contains(message.id) && message.labelIDs.isSuperset(of: ["INBOX", "UNREAD"])
-                    && message.labelIDs.isDisjoint(with: ["SENT", "DRAFT", "SPAM", "TRASH"])
+                added.contains(message.id) && isNew(labels: message.labelIDs)
             }.map { message in
                 NewMail(threadID: conversation.id, messageID: message.id, senderName: message.senderName,
                         senderEmail: message.senderEmail, subject: conversation.subject, snippet: message.snippet, date: message.date)
@@ -115,6 +120,9 @@ final class GmailSyncCoordinator {
     /// Called with mail that arrived in the Inbox since the last sync, once it has been saved. A first sync,
     /// or one that has to start over, announces nothing: everything would look new.
     var onNewMail: (([NewMail]) -> Void)?
+    /// Called after every sync that saved something, once any new mail has been announced. Mail that was announced
+    /// may have been read, archived or deleted since, here or anywhere else.
+    var onSynced: (() -> Void)?
 
     init(api: any GmailSyncReading, cache: GmailCacheSession) {
         self.api = api
@@ -139,6 +147,11 @@ final class GmailSyncCoordinator {
         guard !mail.isEmpty, !Task.isCancelled else { return }
         Log.sync.info("\(mail.count, privacy: .public) new messages in the Inbox")
         onNewMail?(mail)
+    }
+
+    private func synced() {
+        guard !Task.isCancelled else { return }
+        onSynced?()
     }
 
     func synchronize(mailbox: Mailbox) async throws {
@@ -202,6 +215,7 @@ final class GmailSyncCoordinator {
             // A fresh baseline + snapshot + replay replaces an expired checkpoint.
             try await rebuild(mailbox: mailbox, expectedHistoryID: checkpoint)
         }
+        await synced()
     }
 
     @concurrent

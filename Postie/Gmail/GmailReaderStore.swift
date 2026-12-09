@@ -45,6 +45,11 @@ final class GmailReaderStore {
         get { synchronizer?.onNewMail }
         set { synchronizer?.onNewMail = newValue }
     }
+    /// Called after each sync that saved something, whichever folder is open.
+    @ObservationIgnored var onSynced: (() -> Void)? {
+        get { synchronizer?.onSynced }
+        set { synchronizer?.onSynced = newValue }
+    }
 
     @ObservationIgnored private let api: any GmailReading
     // What the account's API can do, worked out once instead of casting on every call.
@@ -459,6 +464,19 @@ final class GmailReaderStore {
     func search(_ query: String, in mailbox: Mailbox?, pageToken: String?) async throws -> GmailPage {
         guard let searcher else { throw GmailError.permissionRequired }
         return try await searcher.search(query, in: mailbox, pageToken: pageToken)
+    }
+
+    /// Those of these messages that are still new mail, as far as the saved mail knows: unread in the Inbox.
+    /// A message that isn't saved anymore was deleted. Nil when there is no saved mail to ask.
+    func newMessageIDs(among ids: [String]) async -> Set<String>? {
+        guard let cache, !ids.isEmpty else { return cache == nil ? nil : [] }
+        do {
+            let labels = try await cache.messageLabels(ids: ids)
+            return Set(labels.filter { NewMail.isNew(labels: $0.value) }.keys)
+        } catch {
+            Log.cache.error("Could not look up saved messages: \(error.localizedDescription)")
+            return nil
+        }
     }
 
     /// Archives or trashes a conversation, then drops it from the loaded list right away.

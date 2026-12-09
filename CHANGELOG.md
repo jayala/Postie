@@ -85,6 +85,9 @@ All notable changes to Postie are documented here. The format is based on
   the conversation's context menu, and the Edit menu's Undo.
 - Click More in the sidebar's labels to open or close it. Its chevron now has the
   color of the sidebar's icons instead of a faint gray that was hard to see in dark mode.
+- A new-mail notification now leaves Notification Center once its message has been
+  read, archived, deleted or marked as spam, in Postie or any other Gmail app, instead
+  of piling up. A notification about several messages goes once none of them is new.
 
 ### Fixed
 

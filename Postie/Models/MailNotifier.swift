@@ -4,7 +4,8 @@ import UserNotifications
 import os
 
 /// Tells the person about mail that arrives while Postie runs, with macOS notifications.
-/// Clicking one opens its conversation.
+/// Clicking one opens its conversation. Once the mail has been read, archived or deleted, here or
+/// anywhere else, its notification goes from Notification Center.
 @MainActor
 @Observable
 final class MailNotifier: NSObject {
@@ -13,6 +14,7 @@ final class MailNotifier: NSObject {
 
     private nonisolated static let accountKey = "account"
     private nonisolated static let threadKey = "thread"
+    private nonisolated static let messagesKey = "messages"
 
     /// Postie's own setting. macOS has its own on top, in System Settings > Notifications.
     var isEnabled: Bool {
@@ -58,6 +60,41 @@ final class MailNotifier: NSObject {
         }
     }
 
+    /// Takes back the account's notifications about mail that is no longer new. `newMessageIDs` answers which of
+    /// the messages it is given still are, or nil if it can't tell, in which case they all stay.
+    func withdrawSettled(accountID: String, newMessageIDs: ([String]) async -> Set<String>?) async {
+        let center = UNUserNotificationCenter.current()
+        let delivered = await center.deliveredNotifications().map { ($0.request.identifier, $0.request.content.userInfo) }
+        let announced = Self.announcedMessages(in: delivered, accountID: accountID)
+        guard !announced.isEmpty,
+              let stillNew = await newMessageIDs(Array(Set(announced.values.joined())).sorted()) else { return }
+        let settled = Self.settled(announced, stillNew: stillNew)
+        guard !settled.isEmpty else { return }
+        Log.notifications.info("Withdrawing \(settled.count, privacy: .public) notifications about mail no longer new")
+        center.removeDeliveredNotifications(withIdentifiers: settled)
+    }
+
+    /// Which messages each of the account's notifications is about, by notification identifier. Notifications
+    /// from before Postie noted their messages are about the one in their identifier; summaries from then name none
+    /// and are left alone.
+    nonisolated static func announcedMessages(in delivered: [(identifier: String, userInfo: [AnyHashable: Any])],
+                                              accountID: String) -> [String: [String]] {
+        var announced: [String: [String]] = [:]
+        for (identifier, info) in delivered where info[accountKey] as? String == accountID {
+            if let messages = info[messagesKey] as? [String] {
+                if !messages.isEmpty { announced[identifier] = messages }
+            } else if info[threadKey] != nil, identifier.hasPrefix(accountID + "/") {
+                announced[identifier] = [String(identifier.dropFirst(accountID.count + 1))]
+            }
+        }
+        return announced
+    }
+
+    /// The notifications none of whose messages are new anymore. A summary stays while any of its messages is.
+    nonisolated static func settled(_ announced: [String: [String]], stillNew: Set<String>) -> [String] {
+        announced.filter { $0.value.allSatisfy { !stillNew.contains($0) } }.keys.sorted()
+    }
+
     /// One notification per message, like Mail: who it is from, the subject and how it starts.
     /// Past `individualLimit`, a single one says how many arrived and from whom.
     static func notifications(for mail: [NewMail], accountID: String) -> [(identifier: String, content: UNMutableNotificationContent)] {
@@ -70,7 +107,7 @@ final class MailNotifier: NSObject {
                 content.body = message.snippet
                 content.sound = .default
                 content.threadIdentifier = accountID + "/" + message.threadID
-                content.userInfo = [accountKey: accountID, threadKey: message.threadID]
+                content.userInfo = [accountKey: accountID, threadKey: message.threadID, messagesKey: [message.messageID]]
                 return (accountID + "/" + message.messageID, content)
             }
         }
@@ -89,7 +126,7 @@ final class MailNotifier: NSObject {
         content.body = String(localized: "From \(names)", comment: "Body of the notification about several new messages, listing the senders")
         content.sound = .default
         content.threadIdentifier = accountID
-        content.userInfo = [accountKey: accountID]
+        content.userInfo = [accountKey: accountID, messagesKey: mail.map(\.messageID)]
         let newest = mail.last?.messageID ?? ""
         return [(accountID + "/" + newest + "/summary", content)]
     }

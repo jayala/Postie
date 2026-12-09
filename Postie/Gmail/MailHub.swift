@@ -232,6 +232,9 @@ final class MailHub {
     @ObservationIgnored private var disconnectedIDs: Set<String> = []
     /// Called with the ID of an account and the mail that has just arrived in its Inbox. Notifications come from this.
     @ObservationIgnored var onNewMail: ((String, [NewMail]) -> Void)?
+    /// Called with the ID of an account after a sync has saved its changes, so notifications about mail that
+    /// has been read, archived or deleted since can go.
+    @ObservationIgnored var onSynced: ((String) -> Void)?
     /// What a notification asked to show, until a mail window takes it, which may only be once one has opened.
     private(set) var revealRequest: RevealRequest?
 
@@ -326,6 +329,10 @@ final class MailHub {
         reader.loadsPriorityThreads = usesPriorityInbox
         reader.loadsUnreadThreads = showsOnlyUnread
         reader.onNewMail = { [weak self] mail in self?.received(mail, accountID: id) }
+        reader.onSynced = { [weak self] in
+            guard let self, sessions.contains(where: { $0.id == id }) else { return }
+            onSynced?(id)
+        }
         await reader.restoreCachedMailbox()
         return AccountSession(identity: identity, reader: reader)
     }
@@ -334,6 +341,12 @@ final class MailHub {
         // An account removed while its last sync was finishing has nothing more to say.
         guard sessions.contains(where: { $0.id == accountID }) else { return }
         onNewMail?(accountID, mail)
+    }
+
+    /// Those of these messages of an account that are still unread in its Inbox. Nil when that can't be told,
+    /// such as for an account that isn't open.
+    func newMessageIDs(among ids: [String], accountID: String) async -> Set<String>? {
+        await session(for: accountID)?.reader.newMessageIDs(among: ids)
     }
 
     /// Deletes the account's downloaded mail, then forgets the account. Does nothing if the mail cannot be removed.

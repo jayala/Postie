@@ -46,6 +46,8 @@ nonisolated struct GmailCacheSession: Sendable {
     func checkpoint() async throws -> GmailCacheCheckpoint { GmailCacheCheckpoint(historyID: try await historyID()) }
     func cachedMailboxes() async throws -> [Mailbox] { try await cache.cachedMailboxes(session: self) }
     func cachedThreadIDs() async throws -> [String] { try await cache.cachedThreadIDs(session: self) }
+    /// The labels of those of these messages that are saved. A message missing from the answer isn't.
+    func messageLabels(ids: [String]) async throws -> [String: Set<String>] { try await cache.messageLabels(ids: ids, session: self) }
     func applySync(_ batch: GmailSyncBatch) async throws { try await cache.applySync(batch, session: self) }
     func unreadCount() async throws -> Int? { try await cache.unreadCount(session: self) }
     func saveUnreadCount(_ count: Int) async throws { try await cache.saveUnreadCount(count, session: self) }
@@ -397,6 +399,22 @@ actor GmailCache {
         }
         try check(session)
         return values
+    }
+
+    fileprivate func messageLabels(ids: [String], session: GmailCacheSession) async throws -> [String: Set<String>] {
+        try check(session)
+        let labels = try await database.read { db in
+            var labels: [String: Set<String>] = [:]
+            for id in Set(ids) {
+                guard try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM messages WHERE accountID = ? AND id = ?)",
+                                        arguments: [session.accountID, id]) == true else { continue }
+                labels[id] = Set(try String.fetchAll(db, sql: "SELECT labelID FROM messageLabels WHERE accountID = ? AND messageID = ?",
+                                                     arguments: [session.accountID, id]))
+            }
+            return labels
+        }
+        try check(session)
+        return labels
     }
 
     fileprivate func applySync(_ batch: GmailSyncBatch, session: GmailCacheSession) async throws {

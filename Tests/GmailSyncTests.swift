@@ -365,6 +365,31 @@ extension GmailSyncTests {
         #expect(try await cache.historyID() == "101")
     }
 
+    @Test("After each sync, the saved labels tell which announced mail is still new")
+    func syncedLabels() async throws {
+        let cache = try await session()
+        try await seed(cache, folders: [.inbox: GmailPage(conversations: [], nextPageToken: nil)])
+        let api = SyncTestAPI()
+        api.histories = [.success(arrivalHistory(messages: ["b1", "b2"], thread: "a1", checkpoint: "101")),
+                         .success(syncHistory(ids: ["a1"], checkpoint: "102"))]
+        api.metadataResults["a1"] = .success(try GmailFixtures.conversation("a1", includeBody: false))
+        let coordinator = GmailSyncCoordinator(api: api, cache: cache)
+        var events: [String] = []
+        coordinator.onNewMail = { _ in events.append("new") }
+        coordinator.onSynced = { events.append("synced") }
+        try await coordinator.synchronize(mailbox: .inbox)
+        #expect(events == ["new", "synced"])
+        let arrived = try await cache.messageLabels(ids: ["b1", "b2", "never-saved"])
+        #expect(Set(arrived.keys) == ["b1", "b2"])
+        #expect(arrived.filter { NewMail.isNew(labels: $0.value) }.keys.sorted() == ["b1"])
+
+        // Read somewhere else: the next sync saves that, and b1 isn't new anymore.
+        api.metadataResults["a1"] = .success(try relabeled("a1", labels: ["INBOX"]))
+        try await coordinator.synchronize(mailbox: .inbox)
+        #expect(events == ["new", "synced", "synced"])
+        #expect(try await cache.messageLabels(ids: ["b1"])["b1"].map(NewMail.isNew) == false)
+    }
+
     @Test("Unread mail moved back to the Inbox did not just arrive")
     func movedBackIsNotNew() async throws {
         let cache = try await session()
